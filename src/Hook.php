@@ -123,17 +123,11 @@ class Hook {
 		# Is anyone watching the category?
 		if ( $store->countWatchers( $cat->getTitle() ) > 0 ) {
 			# Send them a notification!
-			$user = User::newFromId( $page->getUser() );
-
-			EchoEvent::create( [
-				'type' => 'categorywatch-add',
-				'title' => $cat->getTitle(),
-				'agent' => $user,
-				'extra' => [
-					'pageid' => $page->getId(),
-					'revid' => $page->getRevision()->getId(),
-				],
-			] );
+			$eventParams = self::createEventParams(
+				'categorywatch-add', $cat, $page,
+				[ 'pageid' => $page->getId(), 'revid' => $page->getRevision()->getId() ]
+			);
+			EchoEvent::create( $eventParams );
 		}
 		$watchers = [];
 		foreach ( self::getWatchers( $cat->getTitle() ) as $watcher ) {
@@ -232,23 +226,44 @@ class Hook {
 			->countWatchers( $cat->getTitle() ) > 0
 		) {
 			# Send them a notification!
-			$user = User::newFromId( $page->getUser() );
-
 			$revId = null;
 			$rev = $page->getRevision();
 			if ( $rev ) {
 				$revId = $rev->getId();
 			}
-			EchoEvent::create( [
-				'type' => 'categorywatch-remove',
-				'title' => $cat->getTitle(),
-				'agent' => $user,
-				'extra' => [
-					'pageid' => $page->getId(),
-					'revid' => $revId
-				],
-			] );
+			EchoEvent::create( self::createEventParams(
+				'categorywatch-remove', $cat, $page,
+				[ 'pageid' => $page->getId(), 'revid' => $revId ]
+			) );
 		}
+	}
+
+	/**
+	 * Build the EchoEvent::create() parameter array for a categorization
+	 * event. The agent is only set when the acting user is valid:
+	 * WikiPage::getUser() returns 0 (suppressed author) or -1 (no last
+	 * revision, e.g. page deletion), and an anonymous non-IP agent is
+	 * rejected by newer versions of Echo.
+	 *
+	 * @param string $type Event type ('categorywatch-add' or '-remove')
+	 * @param Category $cat the affected category
+	 * @param WikiPage $page the page added or removed
+	 * @param array $extra extra event data
+	 * @return array
+	 */
+	private static function createEventParams(
+		string $type, Category $cat, WikiPage $page, array $extra
+	) {
+		$userId = $page->getUser();
+		$eventParams = [
+			'type' => $type,
+			'title' => $cat->getTitle(),
+			'extra' => $extra,
+		];
+		if ( $userId > 0 ) {
+			$eventParams['agent'] = User::newFromId( $userId );
+		}
+		return $eventParams;
 	}
 
 	/**
@@ -294,6 +309,7 @@ class Hook {
 	 */
 	public static function userFilter( EchoEvent $event ) {
 		wfDebugLog( 'CategoryWatch', __METHOD__ );
-		return [ $event->getAgent() ];
+		$agent = $event->getAgent();
+		return $agent ? [ $agent ] : [];
 	}
 }
