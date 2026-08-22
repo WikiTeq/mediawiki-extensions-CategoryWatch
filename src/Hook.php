@@ -125,9 +125,19 @@ class Hook {
 			# Send them a notification!
 			$user = User::newFromId( $page->getUser() );
 
-			$revRecord = $page->getRevisionRecord();
-			$revId = $revRecord ? $revRecord->getId() : null;
-
+			$revId = null;
+			if ( method_exists( $page, 'getRevisionRecord' ) ) {
+				// MediaWiki 1.32+
+				$revRecord = $page->getRevisionRecord();
+				if ( $revRecord ) {
+					$revId = $revRecord->getId();
+				}
+			} else {
+				$rev = $page->getRevision();
+				if ( $rev ) {
+					$revId = $rev->getId();
+				}
+			}
 			EchoEvent::create( [
 				'type' => 'categorywatch-add',
 				'title' => $cat->getTitle(),
@@ -238,9 +248,17 @@ class Hook {
 			$user = User::newFromId( $page->getUser() );
 
 			$revId = null;
-			$revRecord = $page->getRevisionRecord();
-			if ( $revRecord ) {
-				$revId = $revRecord->getId();
+			if ( method_exists( $page, 'getRevisionRecord' ) ) {
+				// MediaWiki 1.32+
+				$revRecord = $page->getRevisionRecord();
+				if ( $revRecord ) {
+					$revId = $revRecord->getId();
+				}
+			} else {
+				$rev = $page->getRevision();
+				if ( $rev ) {
+					$revId = $rev->getId();
+				}
 			}
 			EchoEvent::create( [
 				'type' => 'categorywatch-remove',
