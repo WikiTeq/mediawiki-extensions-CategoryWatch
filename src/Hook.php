@@ -125,13 +125,16 @@ class Hook {
 			# Send them a notification!
 			$user = User::newFromId( $page->getUser() );
 
+			$revRecord = $page->getRevisionRecord();
+			$revId = $revRecord ? $revRecord->getId() : null;
+
 			EchoEvent::create( [
 				'type' => 'categorywatch-add',
 				'title' => $cat->getTitle(),
 				'agent' => $user,
 				'extra' => [
 					'pageid' => $page->getId(),
-					'revid' => $page->getRevision()->getId(),
+					'revid' => $revId,
 				],
 			] );
 		}
@@ -235,9 +238,9 @@ class Hook {
 			$user = User::newFromId( $page->getUser() );
 
 			$revId = null;
-			$rev = $page->getRevision();
-			if ( $rev ) {
-				$revId = $rev->getId();
+			$revRecord = $page->getRevisionRecord();
+			if ( $revRecord ) {
+				$revId = $revRecord->getId();
 			}
 			EchoEvent::create( [
 				'type' => 'categorywatch-remove',
