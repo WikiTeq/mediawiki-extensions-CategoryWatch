@@ -1,0 +1,180 @@
+[
+	{
+		"name": "categorywatch_member",
+		"comment": "Pages kept on a watchlist because they belong to a watched category.",
+		"columns": [
+			{
+				"name": "cmw_user",
+				"comment": "user.user_id of the watcher.",
+				"type": "integer",
+				"options": { "unsigned": true, "notnull": true }
+			},
+			{
+				"name": "cmw_namespace",
+				"comment": "Namespace of the member page.",
+				"type": "integer",
+				"options": { "notnull": true }
+			},
+			{
+				"name": "cmw_title",
+				"comment": "Title of the member page, without the namespace.",
+				"type": "binary",
+				"options": { "length": 255, "notnull": true }
+			},
+			{
+				"name": "cmw_category",
+				"comment": "Category title, without the namespace, that is the reason for the watch.",
+				"type": "binary",
+				"options": { "length": 255, "notnull": true }
+			},
+			{
+				"name": "cmw_owned",
+				"comment": "1 if CategoryWatch created the watchlist row. 0 if the user already watched the page.",
+				"type": "mwtinyint",
+				"options": { "length": 1, "notnull": true }
+			},
+			{
+				"name": "cmw_assoc_owned",
+				"comment": "1 if CategoryWatch created the watchlist row for the other page of the subject/talk pair.",
+				"type": "mwtinyint",
+				"options": { "length": 1, "notnull": true, "default": 0 }
+			}
+		],
+		"indexes": [
+			{
+				"name": "cmw_user_category_page",
+				"comment": "Drop one user's reasons for one category in page order.",
+				"columns": [ "cmw_user", "cmw_category", "cmw_namespace", "cmw_title" ],
+				"unique": false
+			},
+			{
+				"name": "cmw_page_category_user",
+				"comment": "Drop one page reason and move that page's rows, one user at a time.",
+				"columns": [ "cmw_namespace", "cmw_title", "cmw_category", "cmw_user" ],
+				"unique": false
+			},
+			{
+				"name": "cmw_category",
+				"comment": "Find the users who still have reasons for one category.",
+				"columns": [ "cmw_category", "cmw_user" ],
+				"unique": false
+			}
+		],
+		"pk": [ "cmw_user", "cmw_namespace", "cmw_title", "cmw_category" ]
+	},
+	{
+		"name": "categorywatch_reconcile",
+		"comment": "Resume point for one user and one category. A new watch or unwatch increments the generation and clears the cursor.",
+		"columns": [
+			{
+				"name": "cmr_user",
+				"comment": "user.user_id of the watcher.",
+				"type": "integer",
+				"options": { "unsigned": true, "notnull": true }
+			},
+			{
+				"name": "cmr_category",
+				"comment": "Category title, without the namespace.",
+				"type": "binary",
+				"options": { "length": 255, "notnull": true }
+			},
+			{
+				"name": "cmr_generation",
+				"comment": "Increments when the user watches or unwatches this category, so a running batch does not save a stale cursor.",
+				"type": "integer",
+				"options": { "unsigned": true, "notnull": true }
+			},
+			{
+				"name": "cmr_type",
+				"comment": "categorylinks.cl_type of the next batch. Empty starts at page.",
+				"type": "binary",
+				"options": { "length": 16, "notnull": true, "default": "" }
+			},
+			{
+				"name": "cmr_sortkey",
+				"comment": "categorylinks.cl_sortkey of the last copied member. Empty starts this type.",
+				"type": "binary",
+				"options": { "length": 230, "notnull": true, "default": "" }
+			},
+			{
+				"name": "cmr_from",
+				"comment": "categorylinks.cl_from of the last copied member. 0 starts this type.",
+				"type": "integer",
+				"options": { "unsigned": true, "notnull": true, "default": 0 }
+			}
+		],
+		"indexes": [],
+		"pk": [ "cmr_user", "cmr_category" ]
+	},
+	{
+		"name": "categorywatch_member_sync",
+		"comment": "Resume point for one subject page and one category. A new membership change increments the generation and clears the user cursor. The job reads categorylinks; it does not store add or remove.",
+		"columns": [
+			{
+				"name": "cms_namespace",
+				"comment": "Subject namespace of the member page. A talk page shares its subject's row.",
+				"type": "integer",
+				"options": { "notnull": true }
+			},
+			{
+				"name": "cms_title",
+				"comment": "Subject title of the member page, without the namespace.",
+				"type": "binary",
+				"options": { "length": 255, "notnull": true }
+			},
+			{
+				"name": "cms_category",
+				"comment": "Category title, without the namespace.",
+				"type": "binary",
+				"options": { "length": 255, "notnull": true }
+			},
+			{
+				"name": "cms_generation",
+				"comment": "Increments on each membership change so a running batch does not save a stale cursor.",
+				"type": "integer",
+				"options": { "unsigned": true, "notnull": true }
+			},
+			{
+				"name": "cms_after_user",
+				"comment": "user.user_id already handled in this generation. 0 starts at the first watcher.",
+				"type": "integer",
+				"options": { "unsigned": true, "notnull": true, "default": 0 }
+			}
+		],
+		"indexes": [],
+		"pk": [ "cms_namespace", "cms_title", "cms_category" ]
+	},
+	{
+		"name": "categorywatch_expiry",
+		"comment": "Finite expiry of a category watch. Used to find due rows without scanning categorywatch_member. Deleted when the watch becomes permanent, is removed, or the row has been reconciled.",
+		"columns": [
+			{
+				"name": "cwe_user",
+				"comment": "user.user_id of the watcher.",
+				"type": "integer",
+				"options": { "unsigned": true, "notnull": true }
+			},
+			{
+				"name": "cwe_category",
+				"comment": "Category title, without the namespace.",
+				"type": "binary",
+				"options": { "length": 255, "notnull": true }
+			},
+			{
+				"name": "cwe_expiry",
+				"comment": "MW timestamp when the category watch expires.",
+				"type": "mwtimestamp",
+				"options": { "notnull": true }
+			}
+		],
+		"indexes": [
+			{
+				"name": "cwe_expiry",
+				"comment": "Read expiries that have already passed, in order.",
+				"columns": [ "cwe_expiry", "cwe_user", "cwe_category" ],
+				"unique": false
+			}
+		],
+		"pk": [ "cwe_user", "cwe_category" ]
+	}
+]

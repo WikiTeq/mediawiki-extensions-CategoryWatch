@@ -11,19 +11,10 @@ MediaWiki extension CategoryWatch, https://www.mediawiki.org/wiki/Extension:Cate
 Initial commit is forked from commit 4ad0f63:
 https://github.com/OrganicDesign/extensions/tree/4ad0f631438ed16c05edfa08e65e0de00b4b1342/MediaWiki-Legacy/CategoryWatch
 
-## How to debug
+## What it does
 
-3 simple steps to debug an extension.
+When a page joins or leaves a category, people watching that category get an Echo notification (`categorywatch-add` / `categorywatch-remove`). Echo is optional. Without it, those people get an email when the wiki sends watchlist email and the address is confirmed. The editor does not get that email.
 
-* using function wfDebugLog to log message,
-  using the extension name as the group. for example:
-```php
-wfDebugLog('CategoryWatch', 'loading extension...');
-```
-* enable debug log for the group, bascially the extension name.
-  set the log file name.
-```php
-# in file LocalSettings.php
-$wgDebugLogGroups['CategoryWatch'] = '/path/to/log/mw-categorywatch.log';
-```
-* tail the log file to debug...
+Putting those pages on the watchlist needs the `categorywatch-watch-pages` right. Only the sysop group has it until a wiki grants it more widely. Each such user then opts in with `categorywatch-page-watch` (Watchlist preferences). That watch covers the subject/talk pair. CategoryWatch removes it only when it created the row and no other watched category still lists the page. Turning the preference on catches up categories the user already watches. Turning it off drops those watches.
+
+`php maintenance/run.php CategoryWatch:CleanupWatchPages` lists users who no longer have that right but still have the preference or copied pages. `--all --execute` turns the preference off and drops those pages. `--user=NAME --execute` does that for one user. `--include-with-right` is required before the script will clear someone who still has the right.
