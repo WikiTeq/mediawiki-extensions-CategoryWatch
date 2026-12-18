@@ -1,41 +1,26 @@
 <?php
 
+namespace CategoryWatch;
+
 /**
- * Category watch events
+ * Category watch events.
  *
- * Copyright (C) 2017, 2018 NicheWork, LLC
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
- *
+ * @license GPL-2.0-or-later
  * @author Mark A. Hershberger <mah@nichework.com>
  */
 
-namespace CategoryWatch;
-
+use MediaWiki\Extension\Notifications\Formatters\EchoEventPresentationModel as EchoPresentationModel;
 use MediaWiki\MediaWikiServices;
-use Message;
-use Title;
-use WikiPage;
+use MediaWiki\Message\Message;
+use MediaWiki\Title\Title;
 
-class EchoEventPresentationModel extends \EchoEventPresentationModel {
+class EchoEventPresentationModel extends EchoPresentationModel {
 	/**
 	 * Tell the caller if this event can be rendered.
 	 *
 	 * @return bool
 	 */
 	public function canRender() {
-		wfDebugLog( 'CategoryWatch', __METHOD__ );
 		return (bool)$this->event->getTitle();
 	}
 
@@ -45,7 +30,6 @@ class EchoEventPresentationModel extends \EchoEventPresentationModel {
 	 * @return string
 	 */
 	public function getIconType() {
-		wfDebugLog( 'CategoryWatch', __METHOD__ );
 		return 'categorywatch';
 	}
 
@@ -55,10 +39,9 @@ class EchoEventPresentationModel extends \EchoEventPresentationModel {
 	 * @return Message
 	 */
 	public function getHeaderMessage() {
-		wfDebugLog( 'CategoryWatch', __METHOD__ );
 		if ( $this->isBundled() ) {
 			$msg = $this->msg( 'categorywatch-notification-bundle' );
-			$msg->params( $this->getBundleCount() );
+			$msg->numParams( $this->getBundleCount() );
 			$msg->params( $this->getTruncatedTitleText( $this->event->getTitle(), true ) );
 			$msg->params( $this->getViewingUserForGender() );
 		} else {
@@ -77,10 +60,24 @@ class EchoEventPresentationModel extends \EchoEventPresentationModel {
 	 * @return Message
 	 */
 	public function getCompactHeaderMessage() {
-		wfDebugLog( 'CategoryWatch', __METHOD__ );
-		$msg = parent::getCompactHeaderMessage();
-		$msg->params( $this->getViewingUserForGender() );
+		// The bundle header already names the category. A row inside it names
+		// the page. A missing compact message would repeat the full header.
+		$msg = $this->msg( 'notification-compact-header-' . $this->event->getType() );
+		$msg->params( $this->getPageTitle() );
+		$msg->params( $this->getTruncatedTitleText( $this->getPageTitle(), true ) );
 		return $msg;
+	}
+
+	/**
+	 * Plain subject for a single Echo email. The header is wikitext, so Echo
+	 * would otherwise strip its links and use that as the subject.
+	 *
+	 * @return Message
+	 */
+	public function getSubjectMessage() {
+		return parent::getSubjectMessage()
+			->params( $this->getPageTitle()->getPrefixedText() )
+			->params( $this->event->getTitle()->getPrefixedText() );
 	}
 
 	/**
@@ -89,7 +86,6 @@ class EchoEventPresentationModel extends \EchoEventPresentationModel {
 	 * @return string
 	 */
 	public function getRevisionEditSummary() {
-		wfDebugLog( 'CategoryWatch', __METHOD__ );
 		$msg = $this->getMessageWithAgent(
 			'categorywatch-notification-' . $this->event->getType() . '-summary'
 		);
@@ -106,7 +102,6 @@ class EchoEventPresentationModel extends \EchoEventPresentationModel {
 	 * @return Message
 	 */
 	public function getBodyMessage() {
-		wfDebugLog( 'CategoryWatch', __METHOD__ );
 		$msg = $this->getMessageWithAgent(
 			'categorywatch-notification-' . $this->event->getType() . '-body'
 		);
@@ -116,18 +111,42 @@ class EchoEventPresentationModel extends \EchoEventPresentationModel {
 	}
 
 	/**
+	 * The page that joined or left the category.
+	 *
+	 * pageid is the member page. Echo stores the category in page_namespace
+	 * and page_title when that category has no page row, so those keys are
+	 * used only when they are not the category itself.
+	 *
 	 * @return Title
 	 */
 	public function getPageTitle() {
-		wfDebugLog( 'CategoryWatch', __METHOD__ );
-		if ( method_exists( MediaWikiServices::class, 'getWikiPageFactory' ) ) {
-			// MediaWiki 1.36+
+		$pageId = (int)$this->event->getExtraParam( 'pageid' );
+		if ( $pageId > 0 ) {
 			$page = MediaWikiServices::getInstance()->getWikiPageFactory()
-				->newFromID( $this->event->getExtraParam( "pageid" ) );
-		} else {
-			$page = WikiPage::newFromId( $this->event->getExtraParam( "pageid" ) );
+				->newFromID( $pageId );
+			if ( $page ) {
+				return $page->getTitle();
+			}
 		}
-		return $page ? $page->getTitle() : Title::makeTitle( NS_SPECIAL, 'Badtitle/' . __METHOD__ );
+		$member = $this->titleFromExtra( 'member_namespace', 'member_title' );
+		if ( $member ) {
+			return $member;
+		}
+		$stored = $this->titleFromExtra( 'page_namespace', 'page_title' );
+		$category = $this->event->getTitle();
+		if ( $stored && ( !$category || !$stored->equals( $category ) ) ) {
+			return $stored;
+		}
+		return Title::makeTitle( NS_SPECIAL, 'Badtitle/' . __METHOD__ );
+	}
+
+	private function titleFromExtra( string $nsKey, string $titleKey ): ?Title {
+		$ns = $this->event->getExtraParam( $nsKey );
+		$dbkey = $this->event->getExtraParam( $titleKey );
+		if ( $ns === null || !is_string( $dbkey ) || $dbkey === '' ) {
+			return null;
+		}
+		return Title::makeTitle( (int)$ns, $dbkey );
 	}
 
 	/**
@@ -136,10 +155,7 @@ class EchoEventPresentationModel extends \EchoEventPresentationModel {
 	 * @return array
 	 */
 	public function getPrimaryLink() {
-		wfDebugLog( 'CategoryWatch', __METHOD__ );
 		$title = $this->event->getTitle();
-		$msg = $this->msg( 'categorywatch-notification-link' );
-		$msg->params( $title );
 		return [
 			'url' => $title->getFullURL(),
 			'label' => $title->getPrefixedText()
@@ -152,7 +168,6 @@ class EchoEventPresentationModel extends \EchoEventPresentationModel {
 	 * @return array
 	 */
 	public function getSecondaryLinks() {
-		wfDebugLog( 'CategoryWatch', __METHOD__ );
 		if ( $this->isBundled() ) {
 			// For the bundle, we don't need secondary actions
 			return [];
@@ -165,25 +180,5 @@ class EchoEventPresentationModel extends \EchoEventPresentationModel {
 				]
 			];
 		}
-	}
-
-	/**
-	 * override parent
-	 * @throws TimestampException
-	 */
-	public function jsonSerialize(): array {
-		wfDebugLog( 'CategoryWatch', __METHOD__ );
-		$body = $this->getBodyMessage();
-
-		return [
-			'header' => $this->getHeaderMessage()->parse(),
-			'compactHeader' => $this->getCompactHeaderMessage()->parse(),
-			'body' => $body ? $body->toString() : '',
-			'icon' => $this->getIconType(),
-			'links' => [
-				'primary' => $this->getPrimaryLinkWithMarkAsRead() ?: [],
-				'secondary' => array_values( array_filter( $this->getSecondaryLinks() ) ),
-			],
-		];
 	}
 }

@@ -1,6 +1,6 @@
 {
 	"name": "CategoryWatch",
-	"version": "2.0, 2017-09-19",
+	"version": "2.3.0",
 	"author": [
 		"[http://www.organicdesign.co.nz/User:Nad User:Nad]",
 		"Sean Chen",
@@ -11,25 +11,99 @@
 	"license-name": "GPL-2.0-or-later",
 	"type": "other",
 	"requires": {
-		"MediaWiki": ">= 1.35.3"
+		"MediaWiki": ">= 1.43"
 	},
-	"AutoloadClasses": {
-		"CategoryWatch\\EchoEventPresentationModel": "src/EchoEventPresentationModel.php",
-		"CategoryWatch\\Hook": "src/Hook.php"
+	"dev-requires": {
+		"extensions": {
+			"Echo": "*"
+		}
+	},
+	"AutoloadNamespaces": {
+		"CategoryWatch\\": "src/",
+		"CategoryWatch\\Maintenance\\": "maintenance/"
+	},
+	"TestAutoloadNamespaces": {
+		"CategoryWatch\\Tests\\Integration\\": "tests/phpunit/integration/"
 	},
 	"MessagesDirs": {
 		"CategoryWatch": "i18n"
 	},
 	"DefaultUserOptions": {
+		"categorywatch-page-watch": 0,
 		"echo-subscriptions-email-categorywatch": true,
 		"echo-subscriptions-web-categorywatch": true
 	},
-	"Hooks": {
-		"BeforeCreateEchoEvent": "CategoryWatch\\Hook::onBeforeCreateEchoEvent",
-		"EchoGetBundleRules": "CategoryWatch\\Hook::onEchoGetBundleRules",
-		"CategoryAfterPageAdded": "CategoryWatch\\Hook::onCategoryAfterPageAdded",
-		"CategoryAfterPageRemoved": "CategoryWatch\\Hook::onCategoryAfterPageRemoved",
-		"GetPreferences": "CategoryWatch\\Hook::onGetPreferences"
+	"AvailableRights": [
+		"categorywatch-watch-pages"
+	],
+	"GroupPermissions": {
+		"sysop": {
+			"categorywatch-watch-pages": true
+		}
 	},
-	"manifest_version": 1
+	"JobClasses": {
+		"categoryWatchSyncCategory": {
+			"class": "CategoryWatch\\Jobs\\SyncCategoryJob",
+			"services": [ "UserFactory", "CategoryWatchMemberWatch" ]
+		},
+		"categoryWatchMemberChange": {
+			"class": "CategoryWatch\\Jobs\\MemberChangeJob",
+			"services": [ "CategoryWatchMemberWatch" ]
+		},
+		"categoryWatchNotify": {
+			"class": "CategoryWatch\\Jobs\\NotifyJob",
+			"services": [ "CategoryWatchMemberWatch" ]
+		},
+		"categoryWatchDropReasons": {
+			"class": "CategoryWatch\\Jobs\\DropReasonsJob",
+			"services": [ "UserFactory", "CategoryWatchMemberWatch" ]
+		},
+		"categoryWatchEnablePreference": {
+			"class": "CategoryWatch\\Jobs\\EnablePreferenceJob",
+			"services": [ "UserFactory", "CategoryWatchMemberWatch" ]
+		},
+		"categoryWatchTitleMoved": {
+			"class": "CategoryWatch\\Jobs\\TitleMovedJob",
+			"services": [ "CategoryWatchMemberWatch" ]
+		},
+		"categoryWatchDropExpired": {
+			"class": "CategoryWatch\\Jobs\\DropExpiredJob",
+			"services": [ "CategoryWatchMemberWatch" ]
+		},
+		"categoryWatchDropDue": {
+			"class": "CategoryWatch\\Jobs\\DropDueJob",
+			"services": [ "CategoryWatchMemberWatch" ]
+		}
+	},
+	"HookHandlers": {
+		"main": {
+			"class": "CategoryWatch\\Hook",
+			"services": [
+				"UserOptionsLookup",
+				"CategoryWatchMemberWatch"
+			]
+		},
+		"schema": {
+			"class": "CategoryWatch\\SchemaHooks"
+		}
+	},
+	"Hooks": {
+		"BeforeCreateEchoEvent": "main",
+		"EchoGetBundleRules": "main",
+		"CategoryAfterPageAdded": "main",
+		"CategoryAfterPageRemoved": "main",
+		"GetPreferences": "main",
+		"WatchArticle": "main",
+		"WatchArticleComplete": "main",
+		"UnwatchArticle": "main",
+		"UnwatchArticleComplete": "main",
+		"SaveUserOptions": "main",
+		"PageMoveComplete": "main",
+		"PageSaveComplete": "main",
+		"LoadExtensionSchemaUpdates": "schema"
+	},
+	"ServiceWiringFiles": [
+		"ServiceWiring.php"
+	],
+	"manifest_version": 2
 }
