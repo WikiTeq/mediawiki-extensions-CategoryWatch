@@ -6,6 +6,7 @@ use MediaWiki\Mail\IEmailer;
 use MediaWiki\Mail\MailAddress;
 use MediaWiki\Message\Message;
 use MediaWiki\Parser\Sanitizer;
+use MediaWiki\Permissions\PermissionManager;
 use MediaWiki\Title\Title;
 use MediaWiki\User\Options\UserOptionsLookup;
 use MediaWiki\User\UserFactory;
@@ -16,8 +17,9 @@ use MediaWiki\User\UserIdentity;
  *
  * One letter per watcher for one page joining or leaving one category.
  * The same people Echo would notify: live category watchers except the editor.
- * A watcher gets the letter only when the wiki sends watchlist email and that
- * person's address is confirmed, matching core's watchlist mail.
+ * A watcher who cannot read the page is skipped. A watcher gets the letter
+ * only when the wiki sends watchlist email and that person's address is
+ * confirmed, matching core's watchlist mail.
  *
  * @license GPL-2.0-or-later
  */
@@ -26,6 +28,7 @@ class MembershipMailer {
 	private IEmailer $emailer;
 	private UserOptionsLookup $userOptionsLookup;
 	private UserFactory $userFactory;
+	private PermissionManager $permissionManager;
 	private bool $enableEmail;
 	private bool $enotifWatchlist;
 	private string $senderAddress;
@@ -34,6 +37,7 @@ class MembershipMailer {
 		IEmailer $emailer,
 		UserOptionsLookup $userOptionsLookup,
 		UserFactory $userFactory,
+		PermissionManager $permissionManager,
 		bool $enableEmail,
 		bool $enotifWatchlist,
 		string $senderAddress
@@ -41,6 +45,7 @@ class MembershipMailer {
 		$this->emailer = $emailer;
 		$this->userOptionsLookup = $userOptionsLookup;
 		$this->userFactory = $userFactory;
+		$this->permissionManager = $permissionManager;
 		$this->enableEmail = $enableEmail;
 		$this->enotifWatchlist = $enotifWatchlist;
 		$this->senderAddress = $senderAddress;
@@ -101,6 +106,9 @@ class MembershipMailer {
 				continue;
 			}
 			$user = $this->userFactory->newFromUserIdentity( $watcher );
+			if ( !$this->permissionManager->getPermissionStatus( 'read', $user, $page )->isGood() ) {
+				continue;
+			}
 			// '0' is stored as a string and is false. A cast to bool would be true.
 			if ( !$this->userOptionsLookup->getOption( $user, 'enotifwatchlistpages' ) ) {
 				continue;

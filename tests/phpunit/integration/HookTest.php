@@ -215,6 +215,7 @@ class HookTest extends MediaWikiIntegrationTestCase {
 			$emailer,
 			$this->getServiceContainer()->getUserOptionsLookup(),
 			$this->getServiceContainer()->getUserFactory(),
+			$this->getServiceContainer()->getPermissionManager(),
 			true,
 			true,
 			'wiki@example.test'
@@ -909,6 +910,63 @@ class HookTest extends MediaWikiIntegrationTestCase {
 
 		$this->assertStatusError( 'categorywatch-unwatch-kept', $status );
 		$this->assertTrue( $this->isWatchedBy( $user, $page->getTitle() ) );
+	}
+
+	public function testAPageTheUserCannotReadIsNotCopied(): void {
+		$blocked = $this->getMutableTestUser()->getUser();
+		$allowed = $this->getMutableTestUser()->getUser();
+		$this->enableCategoryPageWatch( $blocked );
+		$this->enableCategoryPageWatch( $allowed );
+		$category = $this->getExistingTestPage( 'Category:CategoryWatch unread member' );
+		$page = $this->getNonexistingTestPage( 'CategoryWatch unread member page' );
+		$this->editPage( $page, 'member' );
+		$this->denyRead( $blocked, $page->getTitle() );
+		$this->watchTitle( $blocked, $category->getTitle() );
+		$this->watchTitle( $allowed, $category->getTitle() );
+		$this->addedToCategory( $category, $page );
+		$this->runCategoryWatchJobs();
+
+		$this->assertFalse( $this->isWatchedBy( $blocked, $page->getTitle() ) );
+		$this->assertFalse( $this->isWatchedBy( $blocked, $page->getTitle()->getTalkPage() ) );
+		$this->assertSame( 0, $this->reasonCount( $blocked, $page->getTitle(), $category->getTitle() ) );
+		$this->assertTrue( $this->isWatchedBy( $allowed, $page->getTitle() ) );
+		$this->assertTrue( $this->isWatchedBy( $allowed, $page->getTitle()->getTalkPage() ) );
+	}
+
+	public function testAnUnreadableTalkPageIsNotCopied(): void {
+		$user = $this->getMutableTestUser()->getUser();
+		$this->enableCategoryPageWatch( $user );
+		$category = $this->getExistingTestPage( 'Category:CategoryWatch unread talk' );
+		$page = $this->getNonexistingTestPage( 'CategoryWatch unread talk page' );
+		$this->editPage( $page, 'member' );
+		$this->denyRead( $user, $page->getTitle()->getTalkPage() );
+		$this->watchTitle( $user, $category->getTitle() );
+		$this->addedToCategory( $category, $page );
+		$this->runCategoryWatchJobs();
+
+		$this->assertTrue( $this->isWatchedBy( $user, $page->getTitle() ) );
+		$this->assertFalse( $this->isWatchedBy( $user, $page->getTitle()->getTalkPage() ) );
+	}
+
+	public function testUnwatchingAnUnreadableMemberSucceeds(): void {
+		$user = $this->getMutableTestUser()->getUser();
+		$this->enableCategoryPageWatch( $user );
+		$category = $this->getExistingTestPage( 'Category:CategoryWatch unread unwatch' );
+		$page = $this->getNonexistingTestPage( 'CategoryWatch unread unwatch page' );
+		$this->editPage( $page, 'member' );
+		$this->watchTitle( $user, $category->getTitle() );
+		$this->addedToCategory( $category, $page );
+		$this->runCategoryWatchJobs();
+		$this->assertTrue( $this->isWatchedBy( $user, $page->getTitle() ) );
+
+		$this->denyRead( $user, $page->getTitle() );
+		$status = $this->getServiceContainer()->getWatchlistManager()->removeWatch(
+			$user,
+			$page->getTitle()
+		);
+
+		$this->assertStatusOK( $status );
+		$this->assertFalse( $this->isWatchedBy( $user, $page->getTitle() ) );
 	}
 
 	public function testUnwatchingAnExplicitMemberHandsItToTheExtension(): void {
@@ -2136,6 +2194,23 @@ class HookTest extends MediaWikiIntegrationTestCase {
 			$store->removeExpired( 100 );
 		} while ( $store->countExpired() > 0 );
 		$this->clearWatchedItemCache();
+	}
+
+	private function denyRead( User $user, Title $title ): void {
+		$this->setTemporaryHook(
+			'getUserPermissionsErrors',
+			static function ( $page, $viewer, $action, &$result ) use ( $user, $title ) {
+				if (
+					$action === 'read'
+					&& $viewer->getId() === $user->getId()
+					&& $page->equals( $title )
+				) {
+					$result = [ 'badaccess-group0' ];
+					return false;
+				}
+				return true;
+			}
+		);
 	}
 
 	private function watchTitle( User $user, Title $title ): void {
