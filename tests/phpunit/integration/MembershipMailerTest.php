@@ -1,0 +1,156 @@
+<?php
+
+namespace CategoryWatch\Tests\Integration;
+
+use CategoryWatch\MembershipMailer;
+use MailAddress;
+use MediaWiki\Mail\IEmailer;
+use MediaWiki\MainConfigNames;
+use MediaWiki\Title\Title;
+use MediaWiki\User\User;
+use MediaWikiIntegrationTestCase;
+use StatusValue;
+
+/**
+ * @covers \CategoryWatch\MembershipMailer
+ * @group Database
+ */
+class MembershipMailerTest extends MediaWikiIntegrationTestCase {
+
+	public function testSendsToAConfirmedWatcherAndSkipsTheEditor(): void {
+		$watcher = $this->confirmedUser( 'watcher@example.test', true );
+		$editor = $this->confirmedUser( 'editor@example.test', true );
+		$emailer = $this->newEmailer();
+
+		$this->mailer( $emailer, true )->send(
+			'categorywatch-add',
+			Title::makeTitle( NS_CATEGORY, 'Mail target' ),
+			Title::makeTitle( NS_MAIN, 'Mail member' ),
+			$editor,
+			[ $watcher, $editor ]
+		);
+
+		$this->assertCount( 1, $emailer->sent );
+		$this->assertSame( 'watcher@example.test', $emailer->sent[0]['to'] );
+		$this->assertStringContainsString( 'Category:Mail target', $emailer->sent[0]['subject'] );
+		$this->assertStringContainsString( 'Mail member', $emailer->sent[0]['body'] );
+		$this->assertStringContainsString( 'was added to', $emailer->sent[0]['body'] );
+	}
+
+	public function testRemovalUsesTheRemoveSentence(): void {
+		$watcher = $this->confirmedUser( 'watcher-remove@example.test', true );
+		$emailer = $this->newEmailer();
+
+		$this->mailer( $emailer, true )->send(
+			'categorywatch-remove',
+			Title::makeTitle( NS_CATEGORY, 'Mail target' ),
+			Title::makeTitle( NS_MAIN, 'Mail member' ),
+			null,
+			[ $watcher ]
+		);
+
+		$this->assertCount( 1, $emailer->sent );
+		$this->assertStringContainsString( 'was removed from', $emailer->sent[0]['body'] );
+	}
+
+	public function testSkipsAnUnconfirmedAddress(): void {
+		$this->overrideConfigValue( MainConfigNames::EmailAuthentication, true );
+		$user = $this->getMutableTestUser()->getUser();
+		$user->setEmail( 'pending@example.test' );
+		$user->saveSettings();
+		$this->setWatchlistEmail( $user, true );
+		$emailer = $this->newEmailer();
+
+		$this->mailer( $emailer, true )->send(
+			'categorywatch-add',
+			Title::makeTitle( NS_CATEGORY, 'Mail target' ),
+			Title::makeTitle( NS_MAIN, 'Mail member' ),
+			null,
+			[ $user ]
+		);
+
+		$this->assertSame( [], $emailer->sent );
+	}
+
+	public function testSkipsWhenTheUserTurnsWatchlistEmailOff(): void {
+		$watcher = $this->confirmedUser( 'silent@example.test', false );
+		$emailer = $this->newEmailer();
+
+		$this->mailer( $emailer, true )->send(
+			'categorywatch-add',
+			Title::makeTitle( NS_CATEGORY, 'Mail target' ),
+			Title::makeTitle( NS_MAIN, 'Mail member' ),
+			null,
+			[ $watcher ]
+		);
+
+		$this->assertSame( [], $emailer->sent );
+	}
+
+	public function testSkipsWhenTheWikiDoesNotSendWatchlistEmail(): void {
+		$watcher = $this->confirmedUser( 'wiki-off@example.test', true );
+		$emailer = $this->newEmailer();
+
+		$this->mailer( $emailer, false )->send(
+			'categorywatch-add',
+			Title::makeTitle( NS_CATEGORY, 'Mail target' ),
+			Title::makeTitle( NS_MAIN, 'Mail member' ),
+			null,
+			[ $watcher ]
+		);
+
+		$this->assertSame( [], $emailer->sent );
+	}
+
+	private function mailer( IEmailer $emailer, bool $enotifWatchlist ): MembershipMailer {
+		return new MembershipMailer(
+			$emailer,
+			$this->getServiceContainer()->getUserOptionsLookup(),
+			$this->getServiceContainer()->getUserFactory(),
+			true,
+			$enotifWatchlist,
+			'wiki@example.test'
+		);
+	}
+
+	private function confirmedUser( string $email, bool $watchlistEmail ): User {
+		$this->overrideConfigValue( MainConfigNames::EmailAuthentication, true );
+		$user = $this->getMutableTestUser()->getUser();
+		$user->setEmail( $email );
+		$user->setEmailAuthenticationTimestamp( '20200101000000' );
+		$user->saveSettings();
+		$this->setWatchlistEmail( $user, $watchlistEmail );
+		return $user;
+	}
+
+	private function setWatchlistEmail( User $user, bool $on ): void {
+		$options = $this->getServiceContainer()->getUserOptionsManager();
+		$options->setOption( $user, 'enotifwatchlistpages', $on ? '1' : '0' );
+		$options->saveOptions( $user );
+	}
+
+	private function newEmailer(): IEmailer {
+		return new class implements IEmailer {
+			/** @var list<array{to:string,subject:string,body:string}> */
+			public array $sent = [];
+
+			/** @inheritDoc */
+			public function send(
+				$to,
+				MailAddress $from,
+				string $subject,
+				string $bodyText,
+				?string $bodyHtml = null,
+				array $options = []
+			): StatusValue {
+				$address = $to instanceof MailAddress ? $to->address : $to[0]->address;
+				$this->sent[] = [
+					'to' => $address,
+					'subject' => $subject,
+					'body' => $bodyText,
+				];
+				return StatusValue::newGood();
+			}
+		};
+	}
+}
