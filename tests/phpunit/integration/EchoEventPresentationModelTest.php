@@ -241,6 +241,28 @@ class EchoEventPresentationModelTest extends MediaWikiIntegrationTestCase {
 		$this->assertStringNotContainsString( '<p>', $data['body'] );
 	}
 
+	public function testCanRenderIsFalseWhenTheViewerCannotReadThePage(): void {
+		$model = $this->newModel( 'categorywatch-add' );
+		$page = $model->getPageTitle();
+		$viewer = $this->getTestUser()->getUser();
+		$this->setTemporaryHook(
+			'getUserPermissionsErrors',
+			static function ( $title, $user, $action, &$result ) use ( $page, $viewer ) {
+				if (
+					$action === 'read'
+					&& $user->getId() === $viewer->getId()
+					&& $title->equals( $page )
+				) {
+					$result = [ 'badaccess-group0' ];
+					return false;
+				}
+				return true;
+			}
+		);
+
+		$this->assertFalse( $model->canRender() );
+	}
+
 	public static function provideMembershipChangeType(): array {
 		return [
 			'page added' => [ 'categorywatch-add' ],

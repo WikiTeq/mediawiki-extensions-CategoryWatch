@@ -87,6 +87,38 @@ class MembershipMailerTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( [], $emailer->sent );
 	}
 
+	public function testSkipsAWatcherWhoCannotReadThePage(): void {
+		$blocked = $this->confirmedUser( 'blocked-read@example.test', true );
+		$allowed = $this->confirmedUser( 'allowed-read@example.test', true );
+		$page = Title::makeTitle( NS_MAIN, 'Mail hidden member' );
+		$this->setTemporaryHook(
+			'getUserPermissionsErrors',
+			static function ( $title, $user, $action, &$result ) use ( $blocked, $page ) {
+				if (
+					$action === 'read'
+					&& $user->getId() === $blocked->getId()
+					&& $title->equals( $page )
+				) {
+					$result = [ 'badaccess-group0' ];
+					return false;
+				}
+				return true;
+			}
+		);
+		$emailer = $this->newEmailer();
+
+		$this->mailer( $emailer, true )->send(
+			'categorywatch-add',
+			Title::makeTitle( NS_CATEGORY, 'Mail hidden target' ),
+			$page,
+			null,
+			[ $blocked, $allowed ]
+		);
+
+		$this->assertCount( 1, $emailer->sent );
+		$this->assertSame( 'allowed-read@example.test', $emailer->sent[0]['to'] );
+	}
+
 	public function testSkipsWhenTheWikiDoesNotSendWatchlistEmail(): void {
 		$watcher = $this->confirmedUser( 'wiki-off@example.test', true );
 		$emailer = $this->newEmailer();
@@ -107,6 +139,7 @@ class MembershipMailerTest extends MediaWikiIntegrationTestCase {
 			$emailer,
 			$this->getServiceContainer()->getUserOptionsLookup(),
 			$this->getServiceContainer()->getUserFactory(),
+			$this->getServiceContainer()->getPermissionManager(),
 			true,
 			$enotifWatchlist,
 			'wiki@example.test'

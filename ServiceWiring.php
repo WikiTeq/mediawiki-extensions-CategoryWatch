@@ -13,6 +13,7 @@ return [
 			$services->getEmailer(),
 			$services->getUserOptionsLookup(),
 			$services->getUserFactory(),
+			$services->getPermissionManager(),
 			(bool)$config->get( MainConfigNames::EnableEmail ),
 			(bool)$config->get( MainConfigNames::EnotifWatchlist ),
 			(string)$config->get( MainConfigNames::PasswordSender )
