@@ -25,9 +25,16 @@ class EchoEventPresentationModel extends EchoPresentationModel {
 		if ( !$this->event->getTitle() || !$page ) {
 			return false;
 		}
-		return MediaWikiServices::getInstance()->getPermissionManager()
-			->getPermissionStatus( 'read', $this->getUser(), $page )
-			->isGood();
+		$services = MediaWikiServices::getInstance();
+		$user = $this->getUser();
+		if ( !$services->getPermissionManager()
+			->getPermissionStatus( 'read', $user, $page )
+			->isGood()
+		) {
+			return false;
+		}
+		return !$services->get( 'CategoryWatchDeletionVisibility' )
+			->hidesTitle( $user, $page );
 	}
 
 	/**

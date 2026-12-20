@@ -17,7 +17,8 @@ use MediaWiki\User\UserIdentity;
  *
  * One letter per watcher for one page joining or leaving one category.
  * The same people Echo would notify: live category watchers except the editor.
- * A watcher who cannot read the page is skipped. A watcher gets the letter
+ * A watcher who cannot read the page is skipped. A suppressed deletion
+ * is skipped too, because that title is not public. A watcher gets the letter
  * only when the wiki sends watchlist email and that person's address is
  * confirmed, matching core's watchlist mail.
  *
@@ -29,6 +30,7 @@ class MembershipMailer {
 	private UserOptionsLookup $userOptionsLookup;
 	private UserFactory $userFactory;
 	private PermissionManager $permissionManager;
+	private DeletionVisibility $deletionVisibility;
 	private bool $enableEmail;
 	private bool $enotifWatchlist;
 	private string $senderAddress;
@@ -38,6 +40,7 @@ class MembershipMailer {
 		UserOptionsLookup $userOptionsLookup,
 		UserFactory $userFactory,
 		PermissionManager $permissionManager,
+		DeletionVisibility $deletionVisibility,
 		bool $enableEmail,
 		bool $enotifWatchlist,
 		string $senderAddress
@@ -46,6 +49,7 @@ class MembershipMailer {
 		$this->userOptionsLookup = $userOptionsLookup;
 		$this->userFactory = $userFactory;
 		$this->permissionManager = $permissionManager;
+		$this->deletionVisibility = $deletionVisibility;
 		$this->enableEmail = $enableEmail;
 		$this->enotifWatchlist = $enotifWatchlist;
 		$this->senderAddress = $senderAddress;
@@ -107,6 +111,9 @@ class MembershipMailer {
 			}
 			$user = $this->userFactory->newFromUserIdentity( $watcher );
 			if ( !$this->permissionManager->getPermissionStatus( 'read', $user, $page )->isGood() ) {
+				continue;
+			}
+			if ( $this->deletionVisibility->hidesTitle( $user, $page ) ) {
 				continue;
 			}
 			// '0' is stored as a string and is false. A cast to bool would be true.

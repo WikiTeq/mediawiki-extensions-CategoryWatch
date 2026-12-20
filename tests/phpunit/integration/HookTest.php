@@ -216,6 +216,7 @@ class HookTest extends MediaWikiIntegrationTestCase {
 			$this->getServiceContainer()->getUserOptionsLookup(),
 			$this->getServiceContainer()->getUserFactory(),
 			$this->getServiceContainer()->getPermissionManager(),
+			$this->getServiceContainer()->get( 'CategoryWatchDeletionVisibility' ),
 			true,
 			true,
 			'wiki@example.test'
