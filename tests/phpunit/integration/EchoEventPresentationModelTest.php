@@ -263,11 +263,94 @@ class EchoEventPresentationModelTest extends MediaWikiIntegrationTestCase {
 		$this->assertFalse( $model->canRender() );
 	}
 
+	public function testCanRenderIsFalseWhenTheDeletionIsSuppressed(): void {
+		$this->clearHook( 'PageSaveComplete' );
+		$page = $this->getExistingTestPage( 'CategoryWatch suppressed member' );
+		$pageId = $page->getId();
+		$member = $page->getTitle();
+		$category = $this->getExistingTestPage( 'Category:CategoryWatch suppressed target' );
+		$this->suppressPage( $page );
+
+		$hidden = $this->modelForMember(
+			'categorywatch-remove',
+			$category,
+			$pageId,
+			$member,
+			$this->getTestUser()->getUser()
+		);
+		$this->assertFalse( $hidden->canRender() );
+
+		$oversight = $this->modelForMember(
+			'categorywatch-remove',
+			$category,
+			$pageId,
+			$member,
+			$this->getTestUser( [ 'suppress' ] )->getUser()
+		);
+		$this->assertTrue( $oversight->canRender() );
+	}
+
+	public function testCanRenderStaysTrueAfterAPublicDeletion(): void {
+		$this->clearHook( 'PageSaveComplete' );
+		$page = $this->getExistingTestPage( 'CategoryWatch public deleted member' );
+		$pageId = $page->getId();
+		$member = $page->getTitle();
+		$category = $this->getExistingTestPage( 'Category:CategoryWatch public deleted target' );
+		$this->deletePage( $page );
+
+		$model = $this->modelForMember(
+			'categorywatch-remove',
+			$category,
+			$pageId,
+			$member,
+			$this->getTestUser()->getUser()
+		);
+		$this->assertTrue( $model->canRender() );
+	}
+
 	public static function provideMembershipChangeType(): array {
 		return [
 			'page added' => [ 'categorywatch-add' ],
 			'page removed' => [ 'categorywatch-remove' ],
 		];
+	}
+
+	private function suppressPage( $page ): void {
+		$status = $this->getServiceContainer()->getDeletePageFactory()
+			->newDeletePage( $page, $this->getTestSysop()->getUser() )
+			->setSuppress( true )
+			->deleteUnsafe( 'suppress for test' );
+		$this->assertStatusOK( $status );
+	}
+
+	private function modelForMember(
+		string $type,
+		$pageCategory,
+		int $pageId,
+		Title $member,
+		$user
+	): CategoryWatchModel {
+		$agent = $this->getTestSysop()->getUser();
+		$event = Event::newFromRow( (object)[
+			'event_id' => 1,
+			'event_type' => $type,
+			'event_variant' => '',
+			'event_agent_id' => $agent->getId(),
+			'event_page_id' => $pageCategory->getId(),
+			'event_deleted' => 0,
+			'event_extra' => serialize( [
+				'pageid' => $pageId,
+				'member_namespace' => $member->getNamespace(),
+				'member_title' => $member->getDBkey(),
+			] ),
+		] );
+
+		return EchoEventPresentationModel::factory(
+			$event,
+			$this->getServiceContainer()->getLanguageFactory()->getLanguage( 'en' ),
+			$user,
+			'web'
+		);
 	}
 
 	private function newModel( string $type ): CategoryWatchModel {
