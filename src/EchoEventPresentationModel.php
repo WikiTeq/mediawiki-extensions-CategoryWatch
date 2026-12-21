@@ -21,7 +21,20 @@ class EchoEventPresentationModel extends EchoPresentationModel {
 	 * @return bool
 	 */
 	public function canRender() {
-		return (bool)$this->event->getTitle();
+		$page = $this->getPageTitle();
+		if ( !$this->event->getTitle() || !$page ) {
+			return false;
+		}
+		$services = MediaWikiServices::getInstance();
+		$user = $this->getUser();
+		if ( !$services->getPermissionManager()
+			->getPermissionStatus( 'read', $user, $page )
+			->isGood()
+		) {
+			return false;
+		}
+		return !$services->get( 'CategoryWatchDeletionVisibility' )
+			->hidesTitle( $user, $page );
 	}
 
 	/**
