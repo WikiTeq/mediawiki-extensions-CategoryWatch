@@ -763,7 +763,21 @@ class MemberWatch {
 	 * A talk-page unwatch is decided by the subject page.
 	 */
 	public function categoryStillRequiresWatch( UserIdentity $user, Title $page ): bool {
+		if ( !$this->userCanRead( $user, $page ) ) {
+			return false;
+		}
 		return $this->requiredCategoryKey( $user, $page ) !== null;
+	}
+
+	/**
+	 * True when this user is allowed to read the page.
+	 */
+	private function userCanRead( UserIdentity $user, Title $page ): bool {
+		return $this->permissionManager->getPermissionStatus(
+			'read',
+			$this->userFactory->newFromUserIdentity( $user ),
+			$page
+		)->isGood();
 	}
 
 	/**
@@ -817,7 +831,9 @@ class MemberWatch {
 		// Talk is part of the same unwatch. Claim it when it is still watched
 		// or when this call puts it back. Leave an existing flag alone when
 		// this unwatch does not cover a talk watch.
-		$keepTalk = $assoc && ( $assocWatched || $restoreMissing );
+		$keepTalk = $assoc
+			&& $this->userCanRead( $user, $assoc )
+			&& ( $assocWatched || $restoreMissing );
 		$set = [ 'cmw_owned' => 1 ];
 		if ( $keepTalk ) {
 			$set['cmw_assoc_owned'] = 1;
@@ -832,10 +848,10 @@ class MemberWatch {
 			return true;
 		}
 		$toWatch = [];
-		if ( !$subjectWatched ) {
+		if ( !$subjectWatched && $this->userCanRead( $user, $subject ) ) {
 			$toWatch[] = $subject;
 		}
-		if ( $assoc && !$assocWatched ) {
+		if ( $assoc && !$assocWatched && $this->userCanRead( $user, $assoc ) ) {
 			$toWatch[] = $assoc;
 		}
 		if ( $toWatch ) {
@@ -1226,6 +1242,17 @@ class MemberWatch {
 			return null;
 		}
 		return Title::newFromLinkTarget( $this->namespaceInfo->getAssociatedPage( $page ) );
+	}
+
+	/**
+	 * The other page of the pair, when this user is allowed to read it.
+	 */
+	private function readableTalk( UserIdentity $user, Title $page ): ?Title {
+		$talk = $this->associatedTitle( $page );
+		if ( !$talk || !$this->userCanRead( $user, $talk ) ) {
+			return null;
+		}
+		return $talk;
 	}
 
 	/**
@@ -1665,7 +1692,10 @@ class MemberWatch {
 			$user = $this->userFactory->newFromId( $userId );
 			$missing = [];
 			foreach ( $titles as $title ) {
-				if ( !$this->store->isWatched( $user, $title ) ) {
+				if (
+					!$this->store->isWatched( $user, $title )
+					&& $this->userCanRead( $user, $title )
+				) {
 					$missing[] = $title;
 				}
 			}
@@ -1732,6 +1762,9 @@ class MemberWatch {
 		$pending = [];
 		$restore = [];
 		foreach ( $pages as $page ) {
+			if ( !$this->userCanRead( $user, $page ) ) {
+				continue;
+			}
 			$key = $page->getNamespace() . "\0" . $page->getDBkey();
 			if ( !isset( $existing[$key] ) ) {
 				$pending[] = $page;
@@ -1751,7 +1784,7 @@ class MemberWatch {
 		$targets = [];
 		foreach ( array_merge( $pending, array_map( static fn ( $item ) => $item[0], $restore ) ) as $page ) {
 			$targets[] = $page;
-			$assoc = $this->associatedTitle( $page );
+			$assoc = $this->readableTalk( $user, $page );
 			if ( $assoc ) {
 				$targets[] = $assoc;
 			}
@@ -1767,7 +1800,7 @@ class MemberWatch {
 		foreach ( $pending as $page ) {
 			$key = $page->getNamespace() . "\0" . $page->getDBkey();
 			$isWatched = isset( $watchedKeys[$key] );
-			$assoc = $this->associatedTitle( $page );
+			$assoc = $this->readableTalk( $user, $page );
 			$assocWatched = false;
 			if ( $assoc ) {
 				$assocKey = $assoc->getNamespace() . "\0" . $assoc->getDBkey();
@@ -1789,7 +1822,7 @@ class MemberWatch {
 			if ( $flags['owned'] && !isset( $watchedKeys[$key] ) ) {
 				$toWatch[] = $page;
 			}
-			$assoc = $this->associatedTitle( $page );
+			$assoc = $this->readableTalk( $user, $page );
 			if ( $flags['assoc'] && $assoc ) {
 				$assocKey = $assoc->getNamespace() . "\0" . $assoc->getDBkey();
 				if ( !isset( $watchedKeys[$assocKey] ) ) {

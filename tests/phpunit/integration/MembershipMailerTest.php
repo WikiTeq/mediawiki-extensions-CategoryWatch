@@ -87,6 +87,77 @@ class MembershipMailerTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( [], $emailer->sent );
 	}
 
+	public function testSkipsAWatcherWhoCannotReadThePage(): void {
+		$blocked = $this->confirmedUser( 'blocked-read@example.test', true );
+		$allowed = $this->confirmedUser( 'allowed-read@example.test', true );
+		$page = Title::makeTitle( NS_MAIN, 'Mail hidden member' );
+		$this->setTemporaryHook(
+			'getUserPermissionsErrors',
+			static function ( $title, $user, $action, &$result ) use ( $blocked, $page ) {
+				if (
+					$action === 'read'
+					&& $user->getId() === $blocked->getId()
+					&& $title->equals( $page )
+				) {
+					$result = [ 'badaccess-group0' ];
+					return false;
+				}
+				return true;
+			}
+		);
+		$emailer = $this->newEmailer();
+
+		$this->mailer( $emailer, true )->send(
+			'categorywatch-add',
+			Title::makeTitle( NS_CATEGORY, 'Mail hidden target' ),
+			$page,
+			null,
+			[ $blocked, $allowed ]
+		);
+
+		$this->assertCount( 1, $emailer->sent );
+		$this->assertSame( 'allowed-read@example.test', $emailer->sent[0]['to'] );
+	}
+
+	public function testSkipsAWatcherWhoCannotSeeASuppressedDeletion(): void {
+		$page = $this->getExistingTestPage( 'Mail suppressed member' );
+		$title = $page->getTitle();
+		$this->suppressPage( $page );
+		$hidden = $this->confirmedUser( 'suppressed-hidden@example.test', true );
+		$oversight = $this->confirmedUser( 'suppressed-oversight@example.test', true, [ 'suppress' ] );
+		$emailer = $this->newEmailer();
+
+		$this->mailer( $emailer, true )->send(
+			'categorywatch-remove',
+			Title::makeTitle( NS_CATEGORY, 'Mail suppressed target' ),
+			$title,
+			null,
+			[ $hidden, $oversight ]
+		);
+
+		$this->assertCount( 1, $emailer->sent );
+		$this->assertSame( 'suppressed-oversight@example.test', $emailer->sent[0]['to'] );
+	}
+
+	public function testSendsAfterAPublicDeletion(): void {
+		$page = $this->getExistingTestPage( 'Mail public deleted member' );
+		$title = $page->getTitle();
+		$this->deletePage( $page );
+		$watcher = $this->confirmedUser( 'public-delete@example.test', true );
+		$emailer = $this->newEmailer();
+
+		$this->mailer( $emailer, true )->send(
+			'categorywatch-remove',
+			Title::makeTitle( NS_CATEGORY, 'Mail public target' ),
+			$title,
+			null,
+			[ $watcher ]
+		);
+
+		$this->assertCount( 1, $emailer->sent );
+		$this->assertStringContainsString( 'Mail public deleted member', $emailer->sent[0]['body'] );
+	}
+
 	public function testSkipsWhenTheWikiDoesNotSendWatchlistEmail(): void {
 		$watcher = $this->confirmedUser( 'wiki-off@example.test', true );
 		$emailer = $this->newEmailer();
@@ -107,15 +178,25 @@ class MembershipMailerTest extends MediaWikiIntegrationTestCase {
 			$emailer,
 			$this->getServiceContainer()->getUserOptionsLookup(),
 			$this->getServiceContainer()->getUserFactory(),
+			$this->getServiceContainer()->getPermissionManager(),
+			$this->getServiceContainer()->get( 'CategoryWatchDeletionVisibility' ),
 			true,
 			$enotifWatchlist,
 			'wiki@example.test'
 		);
 	}
 
-	private function confirmedUser( string $email, bool $watchlistEmail ): User {
+	private function suppressPage( $page ): void {
+		$status = $this->getServiceContainer()->getDeletePageFactory()
+			->newDeletePage( $page, $this->getTestSysop()->getUser() )
+			->setSuppress( true )
+			->deleteUnsafe( 'suppress for test' );
+		$this->assertStatusOK( $status );
+	}
+
+	private function confirmedUser( string $email, bool $watchlistEmail, array $groups = [] ): User {
 		$this->overrideConfigValue( MainConfigNames::EmailAuthentication, true );
-		$user = $this->getMutableTestUser()->getUser();
+		$user = $this->getMutableTestUser( $groups )->getUser();
 		$user->setEmail( $email );
 		$user->setEmailAuthenticationTimestamp( '20200101000000' );
 		$user->saveSettings();
